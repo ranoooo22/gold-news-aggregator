@@ -137,6 +137,10 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 input[type="checkbox"] { accent-color: var(--accent-bright); }
 .link-btn { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; cursor: pointer; font-size: 0.78rem; color: var(--text-2); }
 .link-btn:hover { border-color: var(--accent-line); color: var(--text); }
+.filter-toggle.active { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); font-weight: 600; }
+.news-filter-note { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; padding: 10px 14px;
+    background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 12px; color: var(--text-2); font-size: 0.85rem; }
+.news-filter-note b { color: var(--accent); }
 .chip { background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent); border-radius: 999px; padding: 2px 10px; cursor: pointer; font-size: 0.78rem; font-weight: 600; margin: 0 8px; }
 
 /* ---------- market */

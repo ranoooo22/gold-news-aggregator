@@ -2,7 +2,7 @@
 
 /*
  * Layers and Settings menus for the gold chart.
- *  - Layers: what is drawn on the chart (order zones, volume profile, volume zones)
+ *  - Layers: what is drawn on the chart (order zones, volume profile, volume zones, footprint)
  *    and which small charts appear below it (buy/sell pressure, hedge fund positioning,
  *    real yield, Hormuz tankers). Presets switch several at once.
  *  - Settings: the detail controls (zone size and range, COMEX period, volume profile).
@@ -11,9 +11,9 @@
  */
 
 const LAYER_PRESETS = {
-    clean: { layers: { zones: false, vp: false, vpLines: false } },
-    levels: { layers: { zones: true, vp: false, vpLines: false } },
-    all: { layers: { zones: true, vp: true, vpLines: true } },
+    clean: { layers: { zones: false, vp: false, vpLines: false, footprint: false } },
+    levels: { layers: { zones: true, vp: false, vpLines: false, footprint: false } },
+    all: { layers: { zones: true, vp: true, vpLines: true, footprint: true } },
 };
 
 function openSheet(id) {
@@ -59,6 +59,7 @@ function updateLegend() {
     if (L.zones) items.push('<span class="lg"><i class="lg-zone-buy"></i><i class="lg-zone-sell"></i>Order zones: green = more OANDA buy orders, red = more sell orders, solid line = OANDA + COMEX</span>');
     if (L.vp) items.push(`<span class="lg"><i class="lg-vp"></i>Volume profile, left edge (${settings.vpSource === 'okx' ? 'OKX' : 'COMEX'}, ${({ '1W': '1 week', '1M': '1 month', '3M': '3 months' })[settings.vp] || ''})</span>`);
     if (L.vpLines) items.push('<span class="lg"><i class="lg-poc"></i>Volume zones (VOL lines)</span>');
+    if (L.footprint) items.push(`<span class="lg"><i class="lg-fp"></i>Footprint, left edge: OKX trades per $1, green = aggressive buys, red = aggressive sells (${(LV_PERIODS[settings.lvPeriod] || {}).label || ''})</span>`);
     $('chart-caption').innerHTML = items.join('');
 }
 

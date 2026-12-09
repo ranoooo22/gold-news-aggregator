@@ -58,6 +58,12 @@ def google_news(query):
     return f"https://news.google.com/rss/search?q={q}&hl=en-US&gl=US&ceid=US:en"
 
 
+# Broad searches return mostly SEO sites and blogs, which the publisher list then drops (US data:
+# 1 of 61 results kept). Limiting such searches to major outlets keeps nearly all results.
+MAJOR_OUTLETS = ("(site:reuters.com OR site:bloomberg.com OR site:cnbc.com OR site:wsj.com OR site:ft.com "
+                 "OR site:apnews.com OR site:marketwatch.com OR site:axios.com)")
+
+
 # Publisher feeds, plus Google News searches. Google News brings in Reuters, AP,
 # Bloomberg, FT, Kitco etc. and outlets whose own feeds block bots (Times of Israel, Arab News).
 FEEDS = {
@@ -74,7 +80,11 @@ FEEDS = {
     "Mehr News": "https://en.mehrnews.com/rss",
     "GN Gold": google_news('gold price OR bullion OR "precious metals"'),
     "GN Fed & Rates": google_news('"Federal Reserve" OR FOMC OR Powell OR "Treasury yields"'),
-    "GN US Data": google_news('"consumer prices" OR "nonfarm payrolls" OR "jobs report" OR "PCE inflation" OR "US GDP"'),
+    "GN US Data": google_news('("nonfarm payrolls" OR "jobs report" OR jobless OR GDP OR "retail sales" OR ISM OR PMI '
+                              'OR "consumer confidence") ' + MAJOR_OUTLETS),
+    "GN Inflation": google_news('(CPI OR inflation OR PCE OR PPI OR "consumer prices" OR "producer prices" '
+                                'OR "inflation expectations" OR wages) ' + MAJOR_OUTLETS),
+    "Federal Reserve": "https://www.federalreserve.gov/feeds/press_monetary.xml",
     "GN Central Banks": google_news('"central bank" gold OR ECB OR "Bank of Japan" OR PBOC'),
     "GN Oil": google_news('"oil prices" OR OPEC OR Brent crude'),
     "GN Middle East": google_news('Iran OR Israel OR Hormuz OR Houthi OR "Red Sea"'),
@@ -153,11 +163,11 @@ KEYWORDS = [
 KEYWORD_RE = re.compile(r"\b(?:" + "|".join(KEYWORDS) + r")\b", re.IGNORECASE)
 
 # feeds that only carry market news: no keyword filter
-UNFILTERED_FEEDS = {"Investing.com", "Investing.com Forex", "Investing.com Stock Market",
+UNFILTERED_FEEDS = {"Federal Reserve", "Investing.com", "Investing.com Forex", "Investing.com Stock Market",
                     "Investing.com Economy", "Investing.com Economic Data"}
 
 TOPICS = [
-    "Gold & Precious Metals", "Fed & US Rates", "Economic Data", "Central Banks",
+    "Gold & Precious Metals", "Fed & US Rates", "Inflation", "Economic Data", "Central Banks",
     "Oil & Energy", "Middle East", "Trade & Sanctions", "Other Geopolitics",
     "AI & Tech", "Stock Markets", "Currencies", "Other",
 ]
@@ -350,7 +360,9 @@ Rules:
   Do not repeat the headline's wording. Where only headlines are available, write only what the headlines
   say, even if that is a single sentence. Never add facts that are not in the input.
 - key_points: up to 6 distinct facts, newest first, each starting with "[HH:MM UTC, Source] ".
-- topic: the single best category.
+- topic: the single best category. "Inflation": consumer and producer prices (CPI, PCE, PPI), wages, inflation
+  expectations and inflation reports of any country. "Economic Data": all other data (jobs, GDP, PMIs, retail
+  sales, housing). "Fed & US Rates": Federal Reserve decisions, officials' statements and US Treasury yields.
 - on_topic: true for anything a macro or gold trader follows: gold and other commodities, central banks
   and interest rates, bond markets, currencies (dollar, euro, yen, pound, yuan, franc, crypto), economic data
   and the economy of any major country, government budgets, debt and fiscal policy, trade policy, stock

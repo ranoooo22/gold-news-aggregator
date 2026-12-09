@@ -8,7 +8,9 @@
  * few dollars away from spot, so each trade is shifted by its minute's perp-minus-index gap onto the
  * OKX XAU/USD index (the price of the live chart) before it is counted at a $1 level.
  *  - levels.json (workflow, every 15 min): minute rows for 36 h, hourly rows for 8 days
- *  - live: trades after the file's end are fetched here and added every 15 s
+ *  - live: trades after the file's end are fetched here every 15 s. The newest page first, then older
+ *    pages a few at a time until the file's end is reached, so a slow or failed request never throws
+ *    away what was already fetched.
  * OKX is a small venue (roughly 1/200 of COMEX volume): this shows where OKX traders traded.
  */
 
@@ -16,7 +18,9 @@ const LV_INST = 'XAU-USDT-SWAP';
 const LV_POLL_MS = 15000;
 const LV_FILE_REFRESH_MS = 5 * 60 * 1000;
 const LV_LIVE_MAX_MIN = 100;     // live catch-up covers at most this many minutes (one candle request)
-const LV_MAX_PAGES = 80;         // 100 trades per request
+const LV_FORWARD_PAGES = 30;     // newest trades: pages back to the trades held (100 trades per page)
+const LV_BACKFILL_PAGES = 8;     // older trades: pages per poll until the file's end is reached
+const LV_FILE_RETRY_MS = 60000;  // levels.json missing: try again after this
 const LV_CONFIRM = 0.5;          // broken: a minute closes $0.50 beyond the level
 const LV_TOUCH = 0.15;           // touch: the price comes within $0.15 of the level
 const LV_GIVE_UP = 2;            // held: the price closes $2 back on its own side
@@ -26,12 +30,18 @@ const LV_PERIODS = { '4h': { label: '4 h', hours: 4 }, '24h': { label: '24 h', h
 
 const lvState = {
     file: null,            // levels.json
-    trades: new Map(),     // live trades: tradeId -> [ts, px, sz, side]
-    liveFrom: 0,           // live rows start here (the file's end)
+    fileTriedAt: 0,
+    trades: new Map(),     // live trades: tradeId -> [ts, px, sz, side], one unbroken run back from the newest
+    newestId: null,        // newest and oldest trade of that run
+    oldestId: null,
+    oldestTs: Infinity,
+    liveFrom: 0,           // live rows should start here (the file's end)
+    rowsFrom: 0,           // live rows start here (later than liveFrom while older trades are still loading)
     liveRows: [],
     fp: null,              // footprint for the chosen period: Map level -> [buy, sell, seconds]
     tests: null,
     error: '',
+    busy: false,
 };
 
 // Same calculation as build_minute_rows() in extras.py.
@@ -63,51 +73,95 @@ function buildMinuteRows(trades, perp, index, ozPerContract, endMs) {
 
 function lvAllRows() {
     const fileRows = lvState.file ? lvState.file.minutes.filter((r) => r[0] < lvState.liveFrom) : [];
-    return fileRows.concat(lvState.liveRows);
+    return fileRows.concat(lvState.liveRows.filter((r) => r[0] >= lvState.liveFrom));
 }
 
 // ---------------------------------------------------------------- loading
 
+// One retry: on a phone a single slow request is common and should not cost the whole update.
+async function lvGet(url, timeoutMs = 10000) {
+    try {
+        return await getJSON(url, {}, timeoutMs);
+    } catch (e) {
+        await new Promise((r) => setTimeout(r, 1000));
+        return getJSON(url, {}, timeoutMs);
+    }
+}
+
 async function lvLoadFile() {
+    lvState.fileTriedAt = Date.now();
     try {
         lvState.file = await getJSON(`levels.json?t=${Date.now()}`, {}, 15000);
     } catch (e) {
-        lvState.file = null; // first workflow run not done yet: live data only
+        // not there yet (first workflow run) or a failed reload: keep the copy held, if any
     }
-    const now = Date.now();
     const fileEnd = lvState.file ? lvState.file.until_ms : 0;
-    lvState.liveFrom = Math.floor(Math.max(fileEnd, now - LV_LIVE_MAX_MIN * 60000) / 60000) * 60000;
+    lvState.liveFrom = Math.floor(Math.max(fileEnd, Date.now() - LV_LIVE_MAX_MIN * 60000) / 60000) * 60000;
     for (const [id, t] of lvState.trades) if (t[0] < lvState.liveFrom) lvState.trades.delete(id);
 }
 
-async function lvPollLive() {
-    try {
-        // newest trades first; page back until the trades already held (or the live start)
-        const known = Math.max(lvState.liveFrom, ...[...lvState.trades.values()].map((t) => t[0]));
-        let after = '';
-        let reached = false;
-        let oldest = Infinity;
-        for (let i = 0; i < LV_MAX_PAGES && !reached; i++) {
-            const page = (await getJSON(`${OKX}/market/history-trades?instId=${LV_INST}&limit=100${after ? `&type=1&after=${after}` : ''}`)).data || [];
-            if (!page.length) break;
-            page.forEach((t) => lvState.trades.set(t.tradeId, [Number(t.ts), Number(t.px), Number(t.sz), t.side]));
-            after = page[page.length - 1].tradeId;
-            oldest = Number(page[page.length - 1].ts);
-            reached = oldest < known;
+const lvPage = async (after) => (await lvGet(`${OKX}/market/history-trades?instId=${LV_INST}&limit=100${after ? `&type=1&after=${after}` : ''}`)).data || [];
+const lvAdd = (t) => lvState.trades.set(Number(t.tradeId), [Number(t.ts), Number(t.px), Number(t.sz), t.side]);
+
+async function lvFetchTrades() {
+    // 1. newest trades, back to the newest one held. Kept only once they connect to it: a gap in the
+    //    middle would count as "nothing traded". Not connected within the page limit (tab was in the
+    //    background a long time): start a new run from these pages.
+    const fresh = [];
+    let connected = false;
+    for (let i = 0; i < LV_FORWARD_PAGES; i++) {
+        const page = await lvPage(fresh.length ? fresh[fresh.length - 1].tradeId : '');
+        if (!page.length) break;
+        fresh.push(...page);
+        if (lvState.newestId === null) break; // no run yet: one page starts it
+        if (Number(page[page.length - 1].tradeId) <= lvState.newestId) { connected = true; break; }
+    }
+    if (fresh.length) {
+        if (!connected) {
+            lvState.trades.clear();
+            lvState.oldestId = Number(fresh[fresh.length - 1].tradeId);
+            lvState.oldestTs = Number(fresh[fresh.length - 1].ts);
         }
-        // request limit hit before the live start: live minutes start at the first complete minute fetched
-        if (!reached && oldest > lvState.liveFrom) lvState.liveFrom = Math.ceil(oldest / 60000) * 60000;
-        const minutes = Math.min(100, Math.ceil((Date.now() - lvState.liveFrom) / 60000) + 2);
-        const bars = async (path, inst) => new Map(((await getJSON(`${OKX}/market/${path}?instId=${inst}&bar=1m&limit=${minutes}`)).data || [])
-            .filter((r) => Number(r[0]) >= lvState.liveFrom).map((r) => [Number(r[0]), [Number(r[2]), Number(r[3]), Number(r[4])]]));
+        fresh.forEach(lvAdd);
+        lvState.newestId = Number(fresh[0].tradeId);
+    }
+    // 2. older trades, back to the file's end, a few pages per poll; each page is kept as it arrives
+    for (let i = 0; i < LV_BACKFILL_PAGES && lvState.oldestId !== null && lvState.oldestTs >= lvState.liveFrom; i++) {
+        const page = await lvPage(String(lvState.oldestId));
+        if (!page.length) { lvState.oldestTs = 0; break; } // no older trades exist
+        page.forEach(lvAdd);
+        lvState.oldestId = Number(page[page.length - 1].tradeId);
+        lvState.oldestTs = Number(page[page.length - 1].ts);
+    }
+}
+
+async function lvPollLive() {
+    if (lvState.busy) return;
+    lvState.busy = true;
+    try {
+        if (Date.now() - lvState.fileTriedAt > (lvState.file ? LV_FILE_REFRESH_MS : LV_FILE_RETRY_MS)) {
+            await lvLoadFile();
+            lvRecompute();
+        }
+        await lvFetchTrades();
+        if (lvState.oldestId === null) throw new Error('no trades returned');
+        // live rows start at the first complete minute of the trades held
+        lvState.rowsFrom = lvState.oldestTs < lvState.liveFrom ? lvState.liveFrom : Math.ceil(lvState.oldestTs / 60000) * 60000;
+        const minutes = Math.min(100, Math.ceil((Date.now() - lvState.rowsFrom) / 60000) + 2);
+        const bars = async (path, inst) => new Map(((await lvGet(`${OKX}/market/${path}?instId=${inst}&bar=1m&limit=${minutes}`)).data || [])
+            .filter((r) => Number(r[0]) >= lvState.rowsFrom).map((r) => [Number(r[0]), [Number(r[2]), Number(r[3]), Number(r[4])]]));
         const [perp, index] = await Promise.all([bars('candles', LV_INST), bars('index-candles', SPOT_INST)]);
-        const trades = [...lvState.trades.values()].filter((t) => t[0] >= lvState.liveFrom).sort((a, b) => a[0] - b[0]);
+        const trades = [...lvState.trades.values()].filter((t) => t[0] >= lvState.rowsFrom).sort((a, b) => a[0] - b[0]);
         lvState.liveRows = buildMinuteRows(trades, perp, index, okxContractOz, Date.now());
         lvState.error = '';
     } catch (e) {
-        lvState.error = `live trades unavailable (${e.message})`;
+        lvState.error = `live update failed (${e.message}), retrying`;
+    } finally {
+        lvState.busy = false;
     }
     lvRecompute();
+    // still loading older trades: carry on right away instead of waiting for the next 15 s tick
+    if (!lvState.error && lvState.oldestId !== null && lvState.oldestTs >= lvState.liveFrom && document.visibilityState === 'visible') setTimeout(lvPollLive, 300);
 }
 
 // ---------------------------------------------------------------- analysis
@@ -124,7 +178,7 @@ function lvFootprint(rows) {
     if (p.hours > 36 && lvState.file) {
         // longer than the minute rows: hourly rows from the file, then the live minutes
         lvState.file.hours.forEach(([h, lvl, buy, sell, secs]) => { if (h >= since && h < lvState.liveFrom) add(lvl, buy, sell, secs); });
-        lvState.liveRows.forEach((r) => r[4].forEach((c) => add(...c)));
+        rows.forEach((r) => { if (r[0] >= lvState.liveFrom) r[4].forEach((c) => add(...c)); });
     } else {
         rows.forEach((r) => { if (r[0] >= since) r[4].forEach((c) => add(...c)); });
     }
@@ -198,7 +252,9 @@ function renderLevelsPanel(rows) {
     $('levels-busy-title').textContent = `Busiest levels, ${p.label}`;
     const last = rows[rows.length - 1];
     const spot = state.spot || (last && last[3]);
-    $('levels-asof').textContent = lvState.error || (last ? `through ${utcTime(last[0] / 1000 + 60)} UTC` : '');
+    const loading = lvState.rowsFrom > lvState.liveFrom
+        ? `loading older trades, ${Math.round((lvState.rowsFrom - lvState.liveFrom) / 60000)} min to go` : '';
+    $('levels-asof').textContent = lvState.error || loading || (last ? `through ${utcTime(last[0] / 1000 + 60)} UTC` : '');
 
     // right now: the current dollar, how long the price has closed in it, and tests of its two edges
     const nowEl = $('levels-now');
@@ -307,7 +363,8 @@ function startLevels() {
         lvRecompute();
         if (typeof updateLegend === 'function') updateLegend();
     });
-    lvLoadFile().then(lvPollLive);
+    // the file first (shown at once), then the live trades; the poll reloads the file when it is due
+    lvLoadFile().then(() => { lvRecompute(); lvPollLive(); });
     setInterval(() => { if (document.visibilityState === 'visible') lvPollLive(); }, LV_POLL_MS);
-    setInterval(() => { if (document.visibilityState === 'visible') lvLoadFile().then(lvPollLive); }, LV_FILE_REFRESH_MS);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lvPollLive(); });
 }

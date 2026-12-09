@@ -194,6 +194,25 @@ input[type="checkbox"] { accent-color: var(--accent-bright); }
 .range-bar span { position: absolute; top: -3px; width: 3px; height: 12px; margin-left: -1px; background: var(--text); border-radius: 1px; }
 .cot-panel .note a { color: var(--text-2); }
 
+/* ---------- price levels */
+.levels-panel { margin-top: 16px; }
+.lv-sub { margin-top: 16px; }
+.lv-now { border: 1px solid var(--line-soft); border-left: 3px solid var(--accent-bright); border-radius: var(--radius-sm); background: var(--inset); padding: 10px 12px; font-size: 0.86rem; }
+.lv-now-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.lv-now-head b { font-size: 1rem; }
+.lv-now-line { padding: 2px 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.lv-now-line .up, .lv-now-line .down { margin-left: 6px; }
+.lv-current td { background: var(--accent-soft); }
+.lv-bar-cell { width: 90px; min-width: 70px; }
+.lg-fp { background: linear-gradient(90deg, rgba(61, 138, 94, 0.5) 50%, rgba(192, 83, 63, 0.5) 50%); }
+
+/* ---------- inflation */
+.infl-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.infl-table td { white-space: normal; vertical-align: top; }
+.infl-table td .small { font-weight: 400; }
+.econ-calendar { height: 560px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); overflow: hidden; background: var(--panel); }
+.infl-panel { margin-bottom: 16px; }
+
 /* ---------- macro tab */
 .macro-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .macro-table tr.group-row td { color: var(--text); font-size: 0.8rem; font-weight: 650; padding-top: 14px; border-bottom: 1px solid var(--line); }
@@ -258,7 +277,7 @@ a.card-toggle { text-decoration: none; }
 @media (max-width: 1100px) {
     .market-grid { grid-template-columns: minmax(0, 1fr); }
     .cot-grid { grid-template-columns: minmax(0, 1fr); }
-    .macro-grid, .ship-grid { grid-template-columns: minmax(0, 1fr); }
+    .macro-grid, .ship-grid, .infl-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) {
     body { font-size: 14.5px; }
@@ -298,6 +317,11 @@ a.card-toggle { text-decoration: none; }
     .chart-wrap { height: 400px; }
     .news-toolbar select { flex: 1 1 45%; }
     .news-card { padding: 12px 14px 8px; }
+    /* price levels: fewer columns on phones */
+    .lv-tests .small, .lv-bar-cell { display: none; }
+    .levels-panel .data-table { font-size: 0.78rem; }
+    .lv-tests td:nth-child(3) { white-space: normal; }
+    .levels-panel .data-table td, .levels-panel .data-table th { padding: 6px 4px; }
 }
 @media (max-width: 360px) {
     /* very narrow phones: coin, price and change only, so the header stays on one line */

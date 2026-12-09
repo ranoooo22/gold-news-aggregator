@@ -79,6 +79,32 @@
                 </div>
             </div>
 
+            <div class="panel levels-panel">
+                <div class="panel-head">
+                    <span class="panel-title">Price levels <span class="panel-src">$1 steps · OKX gold perp trades, shifted to spot</span></span>
+                    <span class="muted small" id="levels-asof"></span>
+                </div>
+                <div class="cot-grid">
+                    <div>
+                        <div class="cot-chart-title">Right now</div>
+                        <div id="levels-now"><div class="empty">Loading trades…</div></div>
+                        <div class="cot-chart-title lv-sub">Hardest-fought level tests, last 24 h</div>
+                        <div class="table-scroll" id="levels-tests"></div>
+                    </div>
+                    <div>
+                        <div class="cot-chart-title" id="levels-busy-title">Busiest levels</div>
+                        <div class="table-scroll" id="levels-busy"></div>
+                    </div>
+                </div>
+                <p class="note">Every trade on OKX's gold perpetual, with the side that crossed the spread (aggressive buy or sell).
+                    The perp trades in USDT a few dollars away from spot, so each trade is shifted by that minute's gap onto the spot index
+                    of the live chart (accurate to about ±$0.50). A level test: the price is in the dollar next to a whole-dollar level;
+                    it <b>broke</b> once a minute closes $0.50 beyond the level, it <b>held</b> once the price closes $2 back on its own side.
+                    Touches: how often the price came within $0.15 of the level. Listed: the 12 tests with the most trading
+                    in the dollar next to the level. OKX is a small market (roughly 1/200 of COMEX volume):
+                    this shows where OKX traders traded, not the whole gold market. Updated every 15 s.</p>
+            </div>
+
             <div class="panel flow-panel">
                 <div class="panel-head">
                     <span class="panel-title">Aggressor flow <span class="panel-src">OKX gold perp</span></span>
@@ -99,6 +125,27 @@
 
         <!-- MACRO -->
         <section id="tab-macro" class="tab-panel">
+            <div class="panel infl-panel">
+                <div class="panel-head">
+                    <span class="panel-title">Inflation <span class="panel-src">United States</span></span>
+                    <span class="muted small" id="infl-status"></span>
+                </div>
+                <div class="infl-grid">
+                    <div>
+                        <div class="table-scroll" id="infl-reported"><div class="empty">Loading…</div></div>
+                        <div class="table-scroll lv-sub" id="infl-expect"></div>
+                    </div>
+                    <div>
+                        <div class="cot-chart-title">Upcoming US releases (medium and high importance)</div>
+                        <div class="tradingview-widget-container econ-calendar" id="econ-calendar"></div>
+                    </div>
+                </div>
+                <p class="note">Published data: latest value, the month it refers to and the value before it, via TradingView.
+                    PCE is only available as the monthly change here. Breakevens: nominal minus inflation-protected (TIPS) Treasury yield
+                    of the same maturity, daily from the U.S. Treasury; the 5y5y forward is calculated from the 5- and 10-year breakevens.
+                    Calendar: TradingView, with forecasts and actual values as TradingView publishes them.</p>
+            </div>
+
             <div class="macro-grid">
                 <div class="panel">
                     <div class="panel-head">
@@ -107,7 +154,7 @@
                     </div>
                     <div class="table-scroll" id="macro-table"><div class="empty">Loading…</div></div>
                     <p class="note">Changes for yields and rates in basis points (1 bp = 0.01 percentage points), for prices in percent.
-                        Fed funds rate and CPI are the latest published values.</p>
+                        The Fed funds rate is the latest published value. Inflation data is in the Inflation panel above.</p>
                 </div>
 
                 <div class="panel ship-panel">
@@ -154,6 +201,7 @@
                     <option value="all">All topics</option>
                     <option>Gold &amp; Precious Metals</option>
                     <option>Fed &amp; US Rates</option>
+                    <option>Inflation</option>
                     <option>Economic Data</option>
                     <option>Central Banks</option>
                     <option>Oil &amp; Energy</option>
@@ -223,6 +271,8 @@
             <span><b>Volume profile</b><small>Bars on the left edge: how much gold traded at each price in the past week, month or 3 months.</small></span></label>
         <label class="opt-row"><input type="checkbox" data-layer="vpLines">
             <span><b>Volume zones</b><small>Lines at the price with the most trading (VOL POC) and other busy price zones.</small></span></label>
+        <label class="opt-row"><input type="checkbox" data-layer="footprint">
+            <span><b>Footprint ($1 levels)</b><small>Bars on the left edge: how much traded at each dollar on OKX, split into aggressive buys (green) and sells (red).</small></span></label>
         <div class="sheet-section">Charts below the gold chart</div>
         <label class="opt-row"><input type="checkbox" data-pane="flow">
             <span><b>Buy vs sell pressure</b><small>Whether market buy orders or market sell orders dominated, every 4 hours (OKX gold perp).</small></span></label>
@@ -258,6 +308,11 @@
             <select id="opt-vp-src" title="Volume source">
                 <option value="comex">COMEX</option><option value="okx">OKX</option>
             </select></label>
+        <div class="sheet-section">Price levels</div>
+        <label class="opt-row select"><span><b>Period</b><small>Period of the footprint and the busiest levels (level tests: always 24 h).</small></span>
+            <select id="opt-lv-period">
+                <option value="4h">4 hours</option><option value="24h">24 hours</option><option value="1W">1 week</option>
+            </select></label>
     </div>
 
     <footer class="footer">
@@ -269,11 +324,13 @@
     <script src="js/zones.js"></script>
     <script src="js/volprofile.js"></script>
     <script src="js/flow.js"></script>
+    <script src="js/levels.js"></script>
     <script src="js/layers.js"></script>
     <script src="js/panes.js"></script>
     <script src="js/news.js"></script>
     <script src="js/cot.js"></script>
     <script src="js/macro.js"></script>
+    <script src="js/inflation.js"></script>
     <script src="js/shipping.js"></script>
     <script>
         (function () {
@@ -289,10 +346,12 @@
             startZones();
             startVolumeProfile();
             startFlow();
+            startLevels();
             startLayers();
             startNews();
             startCot();
             startMacro();
+            startInflation();
             startShipping();
         })();
     </script>

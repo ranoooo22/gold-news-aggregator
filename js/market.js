@@ -27,7 +27,7 @@ const REFERENCE_TICKERS = [
 
 let okxContractOz = 0.001; // OKX gold perp contract size in oz (used by flow.js); replaced by the live spec
 
-const DEFAULT_LAYERS = { zones: true, vp: false, vpLines: false };
+const DEFAULT_LAYERS = { zones: true, vp: false, vpLines: false, footprint: false };
 const settings = Object.assign({
     chartMode: 'spot',   // 'spot' | 'tradingview'
     tf: '15m',
@@ -39,12 +39,15 @@ const settings = Object.assign({
     zoneDays: 5,         // days of COMEX volume counted
     vp: '1M',            // volume profile window: '1W' | '1M' | '3M'
     vpSource: 'comex',   // volume profile source: 'comex' (COMEX futures) | 'okx' (OKX perp)
+    lvPeriod: '24h',     // price levels footprint: '4h' | '24h' | '1W'
 }, store.get('gt_market_settings', {}));
 // settings saved before the order zones replaced the crypto order book: start from the new defaults
 if (!settings.layers || settings.layers.zones === undefined) settings.layers = { ...DEFAULT_LAYERS };
 settings.panes = Object.assign({ flow: false, cot: false, real: false, hormuz: false }, settings.panes);
 ['step', 'rangeUsd', 'align', 'smooth', 'levels', 'enabled', 'walls', 'rangePct'].forEach((k) => { settings[k] = undefined; });
 if (!['1W', '1M', '3M'].includes(settings.vp)) settings.vp = '1M';
+if (settings.layers.footprint === undefined) settings.layers.footprint = false;
+if (!['4h', '24h', '1W'].includes(settings.lvPeriod)) settings.lvPeriod = '24h';
 
 function saveSettings() { store.set('gt_market_settings', settings); }
 saveSettings();
@@ -178,7 +181,7 @@ function drawOverlayLoop(t) {
     requestAnimationFrame(drawOverlayLoop);
 }
 
-// Canvas on top of the chart for the zone bands and the volume profile bars.
+// Canvas on top of the chart for the zone bands, the volume profile and the footprint bars.
 function drawOverlay() {
     const canvas = state.overlay;
     if (!canvas || !state.series) return;
@@ -197,6 +200,7 @@ function drawOverlay() {
     const paneHeight = rect.height - state.chart.timeScale().height();
     if (typeof drawZones === 'function') drawZones(ctx, paneWidth, paneHeight);
     if (typeof drawVolumeProfile === 'function') drawVolumeProfile(ctx, paneWidth, paneHeight);
+    if (typeof drawFootprint === 'function') drawFootprint(ctx, paneWidth, paneHeight);
 }
 
 // ---------------------------------------------------------------- TradingView widget (Capital.com feed)

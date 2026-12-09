@@ -3,7 +3,8 @@
 /*
  * Macro tab: cross-asset dashboard.
  *  - Live quotes and 1D/1W/1M/3M/1Y changes: TradingView's public scanner (browser).
- *  - US 10Y real yield and breakeven: US Treasury, saved daily by the workflow (macro.json).
+ *  - US 10Y real yield: US Treasury, saved daily by the workflow (macro.json).
+ * Inflation data and expectations have their own panel (inflation.js).
  */
 
 const MACRO_POLL_MS = 30000;
@@ -25,9 +26,6 @@ const MACRO_ROWS = [
     { group: 'Dollar & rates', id: 'spread', label: '10Y − 2Y spread', kind: 'yield', digits: 3, unit: '%',
         derive: (v) => v['TVC:US10Y'] - v['TVC:US02Y'] },
     { group: 'Dollar & rates', daily: 'REAL10', label: 'US 10Y real yield (TIPS)', kind: 'yield', digits: 2, unit: '%' },
-    { group: 'Inflation', daily: 'BE10', label: 'US 10Y breakeven inflation', kind: 'yield', digits: 2, unit: '%' },
-    { group: 'Inflation', sym: 'ECONOMICS:USIRYY', label: 'US CPI inflation (YoY)', kind: 'level', digits: 1, unit: '%' },
-    { group: 'Inflation', sym: 'ECONOMICS:USCIR', label: 'US core CPI inflation (YoY)', kind: 'level', digits: 1, unit: '%' },
     { group: 'Equities', sym: 'SP:SPX', label: 'S&P 500', kind: 'price', digits: 2 },
     { group: 'Equities', sym: 'NASDAQ:NDX', label: 'Nasdaq 100', kind: 'price', digits: 2 },
 ];
@@ -48,6 +46,7 @@ async function loadDailyMacro() {
         const data = await getJSON(`macro.json?t=${Date.now()}`);
         macroState.daily = data.series || null;
         if (typeof refreshPanes === 'function') refreshPanes();
+        if (typeof renderInflation === 'function') renderInflation();
     } catch (e) {
         macroState.daily = null;
     }

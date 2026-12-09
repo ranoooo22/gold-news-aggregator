@@ -1,19 +1,22 @@
 """Data jobs run after the news update. A failure in one never stops the other
 or the news update.
 
-- US Treasury: 10Y real yield (TIPS) and 10Y breakeven inflation -> macro.json
+- US Treasury: 10Y real yield (TIPS), 5Y and 10Y breakeven inflation, 5y5y forward -> macro.json
 - OKX: hourly aggressive (taker) buy and sell volume of the XAU/USDT perp -> taker_volume.json
   (OKX keeps 60 days; the file keeps building up history beyond that)
 - Yahoo Finance: hourly COMEX gold futures (GC=F) candles with volume, aligned to the spot
   index -> comex_volume.json, for the volume profile on the chart
 - Gold market analysis and commentary from analyst publishers (RSS feeds, Kitco pages, and
   Google News for the rest) -> analysis.json (listed as published: no clustering, no AI summary)
+- OKX: every trade of the XAU/USDT perp, shifted to the spot index minute by minute and summed per
+  $1 price level -> levels.json (price levels monitor: volume and time at each dollar, level tests)
 """
 import calendar
 import csv
 import html
 import io
 import json
+import math
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -74,36 +77,48 @@ def data_age_hours(path):
 
 # ---------------------------------------------------------------- US Treasury yields
 
-def fetch_treasury_column(kind, column, years):
-    """{iso_date: value} for one column of a Treasury daily rates CSV."""
-    out = {}
+def fetch_treasury_columns(kind, columns, years):
+    """{column: {iso_date: value}} for some columns of a Treasury daily rates CSV."""
+    out = {c: {} for c in columns}
     for year in years:
         res = requests.get(TREASURY_URL.format(year=year, kind=kind), headers=HTTP_HEADERS, timeout=40)
         res.raise_for_status()
         for row in csv.DictReader(io.StringIO(res.text)):
-            value = (row.get(column) or "").strip()
-            if not value:
-                continue
             date = datetime.strptime(row["Date"], "%m/%d/%Y").date().isoformat()
-            out[date] = float(value)
+            for c in columns:
+                value = (row.get(c) or "").strip()
+                if value:
+                    out[c][date] = float(value)
     return out
 
 
+MACRO_SERIES = ("REAL10", "BE10", "BE5", "FWD5Y5Y")
+
+
 def update_macro():
-    if read_json(MACRO_FILE, {}).get("series") and data_age_hours(MACRO_FILE) < MACRO_REFRESH_HOURS:
+    stored = read_json(MACRO_FILE, {}).get("series") or {}
+    if all(k in stored for k in MACRO_SERIES) and data_age_hours(MACRO_FILE) < MACRO_REFRESH_HOURS:
         return
     now = datetime.now(timezone.utc)
     years = sorted({now.year, (now - timedelta(days=MACRO_HISTORY_DAYS)).year})
-    real = fetch_treasury_column("daily_treasury_real_yield_curve", "10 YR", years)
-    nominal = fetch_treasury_column("daily_treasury_yield_curve", "10 Yr", years)
+    real = fetch_treasury_columns("daily_treasury_real_yield_curve", ["5 YR", "10 YR"], years)
+    nominal = fetch_treasury_columns("daily_treasury_yield_curve", ["5 Yr", "10 Yr"], years)
     start = (now - timedelta(days=MACRO_HISTORY_DAYS)).date().isoformat()
-    dates = sorted(d for d in real if d >= start)
+    dates = sorted(d for d in real["10 YR"] if d >= start)
+    # breakeven inflation = nominal yield minus real (TIPS) yield of the same maturity, same day
+    be10 = {d: nominal["10 Yr"][d] - real["10 YR"][d] for d in dates if d in nominal["10 Yr"]}
+    be5 = {d: nominal["5 Yr"][d] - real["5 YR"][d] for d in dates if d in nominal["5 Yr"] and d in real["5 YR"]}
+    # 5y5y forward: the breakeven for the 5 years starting 5 years from now (same formula as FRED T5YIFR)
+    fwd = {d: (((1 + be10[d] / 100) ** 10 / (1 + be5[d] / 100) ** 5) ** 0.2 - 1) * 100 for d in be5 if d in be10}
     series = {
         "REAL10": {"label": "US 10Y real yield (TIPS)", "unit": "%",
-                   "points": [[d, real[d]] for d in dates]},
-        # breakeven = nominal 10Y yield minus real 10Y yield, same day
+                   "points": [[d, real["10 YR"][d]] for d in dates]},
         "BE10": {"label": "US 10Y breakeven inflation", "unit": "%",
-                 "points": [[d, round(nominal[d] - real[d], 2)] for d in dates if d in nominal]},
+                 "points": [[d, round(v, 2)] for d, v in sorted(be10.items())]},
+        "BE5": {"label": "US 5Y breakeven inflation", "unit": "%",
+                "points": [[d, round(v, 2)] for d, v in sorted(be5.items())]},
+        "FWD5Y5Y": {"label": "5y5y forward inflation expectation", "unit": "%",
+                    "points": [[d, round(v, 2)] for d, v in sorted(fwd.items())]},
     }
     if not series["REAL10"]["points"]:
         raise ValueError("no Treasury real yield data")
@@ -402,8 +417,147 @@ def update_analysis():
     print(f"Analysis: {len(items)} articles in the last {ANALYSIS_KEEP_DAYS} days ({added} new, {with_teaser} with teaser)")
 
 
+# ---------------------------------------------------------------- price levels (OKX gold perp trades)
+#
+# Every trade of OKX's XAU/USDT perpetual, with its aggressor side. The perp trades in USDT and a few
+# dollars away from spot (median +3.80 $ in December 2026, moving ~2 $ within an hour), so each trade is
+# shifted by its minute's perp-minus-index gap before it is counted at a $1 level. Stored per minute
+# (with the spot index candle, for level tests) and per hour (for the 1-week footprint).
+
+LEVELS_FILE = "levels.json"
+LEVELS_INST = "XAU-USDT-SWAP"
+LEVELS_KEEP_MINUTES_H = 36     # minute rows: level tests of the last 24 h and the 4 h / 24 h footprint
+LEVELS_KEEP_HOURS_D = 8        # hourly rows: the 1-week footprint
+LEVELS_FIRST_RUN_H = 3         # history fetched when there is no file yet (~3 min of API calls)
+LEVELS_MAX_PAGES = 300         # 100 trades per page; a 15-minute run needs ~15-30
+OKX_API = "https://www.okx.com/api/v5"
+
+
+def okx_get(path, params):
+    for attempt in range(4):
+        res = requests.get(OKX_API + path, params=params, headers=HTTP_HEADERS, timeout=20)
+        if res.status_code == 429:
+            time.sleep(1 + attempt)
+            continue
+        res.raise_for_status()
+        body = res.json()
+        if body.get("code") != "0":
+            raise ValueError(body.get("msg") or "OKX error")
+        return body.get("data") or []
+    raise ValueError("OKX rate limit")
+
+
+def fetch_perp_trades(since_ms, until_ms):
+    """Trades in [since_ms, until_ms), oldest first, and the start actually covered (page limit)."""
+    raw, after = {}, None
+    for _ in range(LEVELS_MAX_PAGES):
+        params = {"instId": LEVELS_INST, "limit": 100}
+        if after:
+            params.update(type=1, after=after)
+        page = okx_get("/market/history-trades", params)
+        if not page:
+            break
+        for t in page:
+            raw[t["tradeId"]] = (int(t["ts"]), float(t["px"]), float(t["sz"]), t["side"])
+        after = page[-1]["tradeId"]
+        if int(page[-1]["ts"]) < since_ms:
+            break
+        time.sleep(0.1)
+    if not raw:
+        return [], until_ms
+    oldest = min(t[0] for t in raw.values())
+    # page limit hit before since_ms: start at the first complete minute that was fetched
+    start = since_ms if oldest < since_ms else -(-oldest // 60000) * 60000
+    return sorted(t for t in raw.values() if start <= t[0] < until_ms), start
+
+
+def fetch_minute_bars(path, inst, since_ms, until_ms):
+    """{minute_ms: (high, low, close)} of 1-minute candles in [since_ms, until_ms)."""
+    out, after = {}, str(until_ms)
+    for _ in range(100):
+        page = okx_get(path, {"instId": inst, "bar": "1m", "limit": 100, "after": after})
+        if not page:
+            break
+        for r in page:
+            ts = int(r[0])
+            if since_ms <= ts < until_ms:
+                out[ts] = (float(r[2]), float(r[3]), float(r[4]))
+        after = page[-1][0]
+        if int(after) <= since_ms:
+            break
+        time.sleep(0.1)
+    return out
+
+
+def build_minute_rows(trades, perp, index, oz_per_contract, until_ms):
+    """[minute_ms, high, low, close, [[level, buy_oz, sell_oz, seconds], ...]] per index minute.
+    Same calculation as buildMinuteRows() in js/levels.js."""
+    basis = {m: perp[m][2] - index[m][2] for m in index if m in perp}
+    fallback = basis[min(basis)] if basis else None
+    cells, last = {}, fallback
+    for i, (ts, px, sz, side) in enumerate(trades):
+        m = ts // 60000 * 60000
+        b = basis.get(m, last)
+        if b is None:
+            continue
+        last = b
+        cell = cells.setdefault(m, {}).setdefault(math.floor(px - b), [0.0, 0.0, 0.0])
+        cell[0 if side == "buy" else 1] += sz * oz_per_contract
+        nxt = trades[i + 1][0] if i + 1 < len(trades) else until_ms
+        cell[2] += min(60.0, (min(nxt, until_ms) - ts) / 1000)
+    rows = []
+    for m in sorted(index):
+        high, low, close = index[m]
+        levels = sorted([lvl, round(v[0], 3), round(v[1], 3), round(v[2])] for lvl, v in cells.get(m, {}).items())
+        rows.append([m, round(high, 2), round(low, 2), round(close, 2), levels])
+    return rows
+
+
+def write_levels_file(until_ms, minutes, hours):
+    """One row per line so each update is a small git diff."""
+    dump = lambda rows: ",\n".join(json.dumps(r, separators=(",", ":")) for r in rows)
+    with open(LEVELS_FILE, "w", encoding="utf-8") as f:
+        f.write('{"generated_utc":"%s","inst":"%s","until_ms":%d,'
+                '"note":"OKX gold perp trades shifted to the OKX XAU/USD index minute by minute; levels are $1 wide",'
+                '"minute_columns":["ts_ms","high","low","close",[["level","buy_oz","sell_oz","seconds"]]],'
+                '"hour_columns":["ts_ms","level","buy_oz","sell_oz","seconds"],'
+                '"minutes":[\n%s\n],"hours":[\n%s\n]}\n'
+                % (utc_now_str(), LEVELS_INST, until_ms, dump(minutes), dump(hours)))
+
+
+def update_levels():
+    stored = read_json(LEVELS_FILE, {})
+    now_ms = int(time.time() * 1000)
+    until = now_ms // 60000 * 60000  # completed minutes only
+    since = stored.get("until_ms") or until - LEVELS_FIRST_RUN_H * 3600000
+    since = max(since, until - LEVELS_KEEP_MINUTES_H * 3600000)
+    if until - since < 60000:
+        return
+    oz = float(okx_get("/public/instruments", {"instType": "SWAP", "instId": LEVELS_INST})[0]["ctVal"])
+    trades, start = fetch_perp_trades(since, until)
+    perp = fetch_minute_bars("/market/history-candles", LEVELS_INST, start, until)
+    index = fetch_minute_bars("/market/history-index-candles", "XAU-USD", start, until)
+    new_rows = build_minute_rows(trades, perp, index, oz, until)
+
+    minutes = [r for r in stored.get("minutes", []) if r[0] < start] + new_rows
+    minutes = [r for r in minutes if r[0] >= until - LEVELS_KEEP_MINUTES_H * 3600000]
+    hours = {(r[0], r[1]): r[2:] for r in stored.get("hours", [])}
+    for m, _, _, _, levels in new_rows:
+        for lvl, buy, sell, secs in levels:
+            cell = hours.setdefault((m // 3600000 * 3600000, lvl), [0.0, 0.0, 0])
+            cell[0] = round(cell[0] + buy, 3)
+            cell[1] = round(cell[1] + sell, 3)
+            cell[2] = cell[2] + secs
+    cutoff = until - LEVELS_KEEP_HOURS_D * 86400000
+    hour_rows = sorted([h, lvl, *v] for (h, lvl), v in hours.items() if h >= cutoff)
+    write_levels_file(until, minutes, hour_rows)
+    gap = " (page limit: history starts later)" if start > since else ""
+    print(f"Price levels: {len(trades)} trades in {len(new_rows)} minutes{gap}; "
+          f"{len(minutes)} minutes, {len(hour_rows)} hourly levels stored")
+
+
 def run_all():
-    for job in (update_macro, update_taker_volume, update_comex, update_analysis):
+    for job in (update_macro, update_taker_volume, update_comex, update_analysis, update_levels):
         try:
             job()
         except Exception as ex:

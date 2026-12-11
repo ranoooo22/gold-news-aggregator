@@ -44,7 +44,7 @@ Es gibt keinen Server, kein Framework und keinen Build-Schritt. Die Seite besteh
 **Zusammenfassung mit Gemini:**
 - Modelle: `gemini-3.5-flash-lite`, Fallback `gemini-3.5-flash`.
 - 6 Stories pro Aufruf, höchstens 6 Aufrufe pro Lauf.
-- Die Antwort kommt als JSON nach festem Schema: `headline`, `summary`, `key_points`, `topic`, `on_topic`. Eigenes Topic "Inflation" (CPI, PCE, PPI, Löhne, Inflationserwartungen), getrennt von "Economic Data".
+- Die Antwort kommt als JSON nach festem Schema: `headline`, `summary`, `key_points`, `topic`, `on_topic`. Eigenes Topic "Inflation" (CPI, PCE, PPI, Löhne, Inflationserwartungen), getrennt von "Economic Data". Beide gelten nur für die Schlüsselvolkswirtschaften: USA, Eurozone mit Deutschland, Frankreich, Italien, Spanien, UK, Japan, China (bei "Economic Data" zusätzlich Ausblicke für die Weltwirtschaft von IWF, OECD, Weltbank). Inflation, Konjunkturdaten und Haushalte anderer Länder sind off-topic, ausser die Story dreht sich hauptsächlich um Gold, Energie, einen Zinsentscheid, eine Währungskrise, Handelspolitik, Sanktionen oder Krieg.
 - Pro Story werden bis zu 2 Artikeltexte mitgeschickt, je 1,500 Zeichen, extrahiert mit trafilatura. Google News und Investing.com blockieren den Abruf und werden übersprungen.
 - Regeln für die Zusammenfassung: 2–4 Sätze, nur Fakten, keine Füllwörter, keine Meta-Sätze über den Artikel, nichts erfinden.
 - Off-topic-Stories werden auf der Seite standardmässig ausgeblendet.

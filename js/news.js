@@ -85,10 +85,6 @@ function renderNews() {
     const shown = list.filter((c) => {
         const pinned = Boolean(pins[c.id]);
         const s = c.summary;
-        if (!pinned && s && s.on_topic === false) {
-            filteredOut++;
-            if (!newsSettings.showFiltered) return false;
-        }
         const isAnalysis = c.type === 'analysis';
         if (newsSettings.view === 'pinned' && !pinned) return false;
         if (newsSettings.view === 'multi' && c.articles.length < 2) return false;
@@ -100,6 +96,11 @@ function renderNews() {
                 isAnalysis ? `${c.item.teaser || ''} ${c.item.author || ''}` : '',
                 ...c.articles.map((a) => `${a.title} ${a.source}`)].join(' ').toLowerCase();
             if (!hay.includes(query)) return false;
+        }
+        // off-topic last, so the count matches the other filters
+        if (!pinned && s && s.on_topic === false) {
+            filteredOut++;
+            if (!newsSettings.showFiltered) return false;
         }
         return true;
     });
@@ -119,11 +120,36 @@ function renderNews() {
     $('filtered-count').textContent = filteredOut;
     $('tab-news-count').textContent = shown.length;
 
+    // filters are saved and, on phones, folded away: always say which ones are on
+    const active = activeNewsFilters();
+    const toggle = $('news-filter-toggle');
+    toggle.textContent = active.length ? `Filters · ${active.length}` : 'Filters';
+    toggle.classList.toggle('active', active.length > 0);
+    const note = active.length ? `<div class="news-filter-note">Only showing: <b>${escapeHtml(active.join(' · '))}</b>
+        <button class="link-btn" data-action="clear-filters">Show all</button></div>` : '';
+
     if (!shown.length) {
-        container.innerHTML = '<div class="empty">No stories match these filters.</div>';
+        container.innerHTML = `${note}<div class="empty">No stories match these filters.</div>`;
         return;
     }
-    container.innerHTML = shown.map((c) => renderCard(c, Boolean(pins[c.id]))).join('');
+    container.innerHTML = note + shown.map((c) => renderCard(c, Boolean(pins[c.id]))).join('');
+}
+
+// Filters that differ from the defaults (sort order is not a filter).
+function activeNewsFilters() {
+    const views = { news: 'News only', pinned: 'Pinned only', multi: '2+ sources only' };
+    const out = [];
+    if (newsSettings.topic !== 'all') out.push(newsSettings.topic);
+    if (newsSettings.hours !== 24) out.push(`Last ${newsSettings.hours} h`);
+    if (views[newsSettings.view]) out.push(views[newsSettings.view]);
+    return out;
+}
+
+function clearNewsFilters() {
+    Object.assign(newsSettings, { topic: 'all', hours: 24, view: 'all' });
+    store.set(NEWS_SETTINGS_KEY, newsSettings);
+    syncNewsControls();
+    renderNews();
 }
 
 // Analysis card: the author's own words (publisher teaser), never summarised.
@@ -262,6 +288,7 @@ function bindNewsControls() {
     $('news-list').addEventListener('click', (e) => {
         if (e.target.closest('a')) return;
         const actionEl = e.target.closest('[data-action]');
+        if (actionEl && actionEl.dataset.action === 'clear-filters') { clearNewsFilters(); return; }
         const card = e.target.closest('.news-card');
         if (!actionEl || !card) return;
         const id = card.dataset.id;

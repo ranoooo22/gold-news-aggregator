@@ -47,9 +47,22 @@ jobs:
           for f in data.json oanda_book.json macro.json taker_volume.json comex_volume.json analysis.json levels.json; do
             if [ -f "$f" ]; then git add "$f"; fi
           done
-          if ! git diff --staged --quiet; then
-            git commit -m "Auto-update news data"
+          if git diff --staged --quiet; then exit 0; fi
+          git commit -m "Auto-update news data"
+          # HTTP/2 to github.com fails now and then ("Error in the HTTP2 framing layer"): use HTTP/1.1.
+          # A failed pull/push is retried so the run's data is not lost, but the run is still marked
+          # failed afterwards: a network problem must never pass unnoticed.
+          git config --global http.version HTTP/1.1
+          for i in 1 2 3 4; do
             # on a conflict keep this run's freshly generated files
-            git pull --rebase -X theirs origin main
-            git push
-          fi
+            if git pull --rebase -X theirs origin main && git push; then
+              if [ "$i" -eq 1 ]; then exit 0; fi
+              echo "::error::Pull/push to GitHub failed $((i - 1))x, worked on attempt $i. Data is saved; run marked failed so the problem is seen."
+              exit 1
+            fi
+            git rebase --abort 2>/dev/null || true
+            echo "::warning::Pull/push attempt $i failed, retrying in $((i * 15)) s"
+            sleep $((i * 15))
+          done
+          echo "::error::Pull/push to GitHub failed 4x: this run's data was NOT saved."
+          exit 1

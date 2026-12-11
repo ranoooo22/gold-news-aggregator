@@ -37,7 +37,10 @@ MAX_CLUSTER_SIZE = 40       # beyond this a story continues in a new cluster
 BATCH_SIZE = 6              # clusters per Gemini call
 MAX_BATCHES_PER_RUN = 6
 RELEVANCE_RULES = 2         # bump when the on_topic rules change: recent off-topic stories get re-judged
-SUMMARY_RULES = 2           # bump when the summary rules change: recent stories get rewritten once
+SUMMARY_RULES = 3           # bump when the summary rules change: recent stories get rewritten once
+# topics affected by the latest SUMMARY_RULES bump: only their stories (last 24 h) are rewritten.
+# Empty: all on-topic stories of the last 12 h. (3: Inflation / Economic Data limited to key economies)
+RESUMMARIZE_TOPICS = ("Inflation", "Economic Data")
 TEXT_ARTICLES_PER_STORY = 2  # article texts fetched per story being summarised
 TEXT_CHARS = 1500            # characters of article text given to Gemini per article
 # sites that refuse automated access to article pages (texts can't be fetched)
@@ -360,16 +363,23 @@ Rules:
   Do not repeat the headline's wording. Where only headlines are available, write only what the headlines
   say, even if that is a single sentence. Never add facts that are not in the input.
 - key_points: up to 6 distinct facts, newest first, each starting with "[HH:MM UTC, Source] ".
-- topic: the single best category. "Inflation": consumer and producer prices (CPI, PCE, PPI), wages, inflation
-  expectations and inflation reports of any country. "Economic Data": all other data (jobs, GDP, PMIs, retail
-  sales, housing). "Fed & US Rates": Federal Reserve decisions, officials' statements and US Treasury yields.
+- Key economies: the United States, the euro area and its four largest members (Germany, France, Italy,
+  Spain), the United Kingdom, Japan and China.
+- topic: the single best category. "Inflation": consumer and producer prices (CPI, PCE, PPI), wages and
+  inflation expectations of the key economies. "Economic Data": all other economic data of the key economies
+  (jobs, GDP, PMIs, retail sales, housing, trade balance), their government budgets and debt, and outlooks
+  for the world economy as a whole (IMF, OECD, World Bank). "Fed & US Rates": Federal Reserve decisions,
+  officials' statements and US Treasury yields.
 - on_topic: true for anything a macro or gold trader follows: gold and other commodities, central banks
-  and interest rates, bond markets, currencies (dollar, euro, yen, pound, yuan, franc, crypto), economic data
-  and the economy of any major country, government budgets, debt and fiscal policy, trade policy, stock
+  and interest rates, bond markets, currencies (dollar, euro, yen, pound, yuan, franc, crypto), economic data,
+  the economy, government budgets, debt and fiscal policy of the key economies, trade policy, stock
   markets and indices of any country, earnings and major news of large companies, AI and tech developments
   with market impact, energy, armed conflict, sanctions, elections and politics with economic or security
   impact.
-  false only for: sports, entertainment, celebrities, culture and religion, lifestyle and travel, local
+  false for: inflation, economic data, budgets and economic outlooks of countries outside the key economies
+  (e.g. Mexico, Greece, Belgium, Egypt, South Africa, Saudi Arabia), unless the story is mainly about gold,
+  energy, a central bank decision, a currency crisis, trade policy, sanctions or armed conflict.
+  false also for: sports, entertainment, celebrities, culture and religion, lifestyle and travel, local
   crime and accidents without wider impact, human-interest stories, product reviews, personal-finance tips,
   stock picks and investing advice, and opinion pieces.
 
@@ -511,9 +521,12 @@ def load_clusters():
             clusters = data["clusters"]
             if data.get("summary_rules", 1) < SUMMARY_RULES:
                 # summary rules changed: rewrite the summaries of recent on-topic stories once
-                cutoff = time.time() - 12 * 3600
+                # (only the topics the change is about, when RESUMMARIZE_TOPICS names them)
+                cutoff = time.time() - (24 if RESUMMARIZE_TOPICS else 12) * 3600
                 for c in clusters:
-                    if (c.get("summary") or {}).get("on_topic") and c["last_ts"] >= cutoff:
+                    s = c.get("summary") or {}
+                    if s.get("on_topic") and c["last_ts"] >= cutoff and (
+                            not RESUMMARIZE_TOPICS or s.get("topic") in RESUMMARIZE_TOPICS):
                         c["needs_summary"] = True
             if data.get("relevance_rules", 1) < RELEVANCE_RULES:
                 # relevance rules changed: let Gemini re-judge recent stories it had filtered out

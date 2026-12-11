@@ -37,10 +37,11 @@ MAX_CLUSTER_SIZE = 40       # beyond this a story continues in a new cluster
 BATCH_SIZE = 6              # clusters per Gemini call
 MAX_BATCHES_PER_RUN = 6
 RELEVANCE_RULES = 2         # bump when the on_topic rules change: recent off-topic stories get re-judged
-SUMMARY_RULES = 3           # bump when the summary rules change: recent stories get rewritten once
+SUMMARY_RULES = 4           # bump when the summary rules change: recent stories get rewritten once
 # topics affected by the latest SUMMARY_RULES bump: only their stories (last 24 h) are rewritten.
-# Empty: all on-topic stories of the last 12 h. (3: Inflation / Economic Data limited to key economies)
-RESUMMARIZE_TOPICS = ("Inflation", "Economic Data")
+# Empty: all on-topic stories of the last 12 h. (3: Inflation / Economic Data limited to key economies;
+# 4: spending bills and shutdowns back into Economic Data, they had drifted to Other)
+RESUMMARIZE_TOPICS = ("Other", "Economic Data")
 TEXT_ARTICLES_PER_STORY = 2  # article texts fetched per story being summarised
 TEXT_CHARS = 1500            # characters of article text given to Gemini per article
 # sites that refuse automated access to article pages (texts can't be fetched)
@@ -367,8 +368,9 @@ Rules:
   Spain), the United Kingdom, Japan and China.
 - topic: the single best category. "Inflation": consumer and producer prices (CPI, PCE, PPI), wages and
   inflation expectations of the key economies. "Economic Data": all other economic data of the key economies
-  (jobs, GDP, PMIs, retail sales, housing, trade balance), their government budgets and debt, and outlooks
-  for the world economy as a whole (IMF, OECD, World Bank). "Fed & US Rates": Federal Reserve decisions,
+  (jobs, GDP, PMIs, retail sales, housing, trade balance), their government budgets, debt, spending bills
+  and government shutdowns, and outlooks for the world economy as a whole (IMF, OECD, World Bank).
+  Laws and politics without budget or economic-data content are not Economic Data. "Fed & US Rates": Federal Reserve decisions,
   officials' statements and US Treasury yields.
 - on_topic: true for anything a macro or gold trader follows: gold and other commodities, central banks
   and interest rates, bond markets, currencies (dollar, euro, yen, pound, yuan, franc, crypto), economic data,

@@ -37,11 +37,15 @@ MAX_CLUSTER_SIZE = 40       # beyond this a story continues in a new cluster
 BATCH_SIZE = 6              # clusters per Gemini call
 MAX_BATCHES_PER_RUN = 6
 RELEVANCE_RULES = 2         # bump when the on_topic rules change: recent off-topic stories get re-judged
-SUMMARY_RULES = 4           # bump when the summary rules change: recent stories get rewritten once
-# topics affected by the latest SUMMARY_RULES bump: only their stories (last 24 h) are rewritten.
-# Empty: all on-topic stories of the last 12 h. (3: Inflation / Economic Data limited to key economies;
-# 4: spending bills and shutdowns back into Economic Data, they had drifted to Other)
-RESUMMARIZE_TOPICS = ("Other", "Economic Data")
+SUMMARY_RULES = 5           # bump when the summary rules change: recent stories get rewritten once
+# Topics each SUMMARY_RULES bump is about: the next run rewrites only their stories of the last 24 h
+# (all bumps since the file's version together). A bump missing here rewrites all on-topic stories
+# of the last 12 h.
+RESUMMARIZE_TOPICS = {
+    3: ("Inflation", "Economic Data"),  # limited to key economies
+    4: ("Other", "Economic Data"),      # spending bills and shutdowns back into Economic Data
+    5: ("Middle East",),                # Gaza / Israeli-Palestinian news and Israeli domestic politics to Other
+}
 TEXT_ARTICLES_PER_STORY = 2  # article texts fetched per story being summarised
 TEXT_CHARS = 1500            # characters of article text given to Gemini per article
 # sites that refuse automated access to article pages (texts can't be fetched)
@@ -370,8 +374,17 @@ Rules:
   inflation expectations of the key economies. "Economic Data": all other economic data of the key economies
   (jobs, GDP, PMIs, retail sales, housing, trade balance), their government budgets, debt, spending bills
   and government shutdowns, and outlooks for the world economy as a whole (IMF, OECD, World Bank).
-  Laws and politics without budget or economic-data content are not Economic Data. "Fed & US Rates": Federal Reserve decisions,
-  officials' statements and US Treasury yields.
+  Laws and politics without budget or economic-data content are not Economic Data.
+  "Fed & US Rates": Federal Reserve decisions, officials' statements and US Treasury yields.
+  "Middle East": only the wars and conflicts in the region that can affect oil supply or shipping, and the
+  diplomacy around them: Iran (including its politics, nuclear programme and sanctions), Israel's conflicts
+  with Iran, Hezbollah, Syria and the Houthis, Yemen, the Red Sea and the Strait of Hormuz, Iraq and the
+  security of the Gulf states, attacks on tankers, pipelines or energy sites.
+  "Other" (not Middle East): Gaza, the West Bank and the Israeli-Palestinian conflict (fighting in Gaza,
+  ceasefire talks, aid, casualties, hostages, settlements, Palestinian statehood), and Israeli domestic
+  politics and diplomacy without a link to those wars. Exception: Middle East when the story ties Gaza to the
+  wider war (e.g. the Houthis attack ships over Gaza, Iran or Hezbollah join the fighting).
+  Pakistan, Afghanistan and other regions are never Middle East.
 - on_topic: true for anything a macro or gold trader follows: gold and other commodities, central banks
   and interest rates, bond markets, currencies (dollar, euro, yen, pound, yuan, franc, crypto), economic data,
   the economy, government budgets, debt and fiscal policy of the key economies, trade policy, stock
@@ -521,15 +534,20 @@ def load_clusters():
             data = json.load(f)
         if isinstance(data, dict) and data.get("version") == 2:
             clusters = data["clusters"]
-            if data.get("summary_rules", 1) < SUMMARY_RULES:
-                # summary rules changed: rewrite the summaries of recent on-topic stories once
-                # (only the topics the change is about, when RESUMMARIZE_TOPICS names them)
-                cutoff = time.time() - (24 if RESUMMARIZE_TOPICS else 12) * 3600
+            old_rules = data.get("summary_rules", 1)
+            if old_rules < SUMMARY_RULES:
+                # summary rules changed: rewrite the summaries of recent on-topic stories once,
+                # only those of the topics the changes are about when every bump names them
+                bumps = range(old_rules + 1, SUMMARY_RULES + 1)
+                topics = (set().union(*(RESUMMARIZE_TOPICS[v] for v in bumps))
+                          if all(v in RESUMMARIZE_TOPICS for v in bumps) else None)
+                cutoff = time.time() - (24 if topics else 12) * 3600
                 for c in clusters:
                     s = c.get("summary") or {}
-                    if s.get("on_topic") and c["last_ts"] >= cutoff and (
-                            not RESUMMARIZE_TOPICS or s.get("topic") in RESUMMARIZE_TOPICS):
+                    if s.get("on_topic") and c["last_ts"] >= cutoff and (topics is None or s.get("topic") in topics):
                         c["needs_summary"] = True
+                print(f"Summary rules {old_rules} -> {SUMMARY_RULES}: re-judging "
+                      f"{sum(c['needs_summary'] for c in clusters)} stories ({', '.join(sorted(topics)) if topics else 'all topics'})")
             if data.get("relevance_rules", 1) < RELEVANCE_RULES:
                 # relevance rules changed: let Gemini re-judge recent stories it had filtered out
                 cutoff = time.time() - 24 * 3600

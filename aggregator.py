@@ -44,7 +44,7 @@ SUMMARY_RULES = 5           # bump when the summary rules change: recent stories
 RESUMMARIZE_TOPICS = {
     3: ("Inflation", "Economic Data"),  # limited to key economies
     4: ("Other", "Economic Data"),      # spending bills and shutdowns back into Economic Data
-    5: ("Middle East",),                # Gaza / Israeli-Palestinian news and Israeli domestic politics to Other
+    5: ("Middle East", "Other Geopolitics"),  # Gaza / Israeli-Palestinian news off-topic, Israeli domestic to Other
 }
 TEXT_ARTICLES_PER_STORY = 2  # article texts fetched per story being summarised
 TEXT_CHARS = 1500            # characters of article text given to Gemini per article
@@ -380,10 +380,7 @@ Rules:
   diplomacy around them: Iran (including its politics, nuclear programme and sanctions), Israel's conflicts
   with Iran, Hezbollah, Syria and the Houthis, Yemen, the Red Sea and the Strait of Hormuz, Iraq and the
   security of the Gulf states, attacks on tankers, pipelines or energy sites.
-  "Other" (not Middle East): Gaza, the West Bank and the Israeli-Palestinian conflict (fighting in Gaza,
-  ceasefire talks, aid, casualties, hostages, settlements, Palestinian statehood), and Israeli domestic
-  politics and diplomacy without a link to those wars. Exception: Middle East when the story ties Gaza to the
-  wider war (e.g. the Houthis attack ships over Gaza, Iran or Hezbollah join the fighting).
+  "Other" (not Middle East): Israeli domestic politics and diplomacy without a link to those wars.
   Pakistan, Afghanistan and other regions are never Middle East.
 - on_topic: true for anything a macro or gold trader follows: gold and other commodities, central banks
   and interest rates, bond markets, currencies (dollar, euro, yen, pound, yuan, franc, crypto), economic data,
@@ -391,6 +388,9 @@ Rules:
   markets and indices of any country, earnings and major news of large companies, AI and tech developments
   with market impact, energy, armed conflict, sanctions, elections and politics with economic or security
   impact.
+  false for: Gaza, the West Bank and the Israeli-Palestinian conflict (fighting in Gaza, ceasefire talks,
+  aid, casualties, hostages, settlements, Palestinian statehood), unless the story ties them to the wider war
+  (e.g. the Houthis attack ships over Gaza, Iran or Hezbollah join the fighting): then on_topic, Middle East.
   false for: inflation, economic data, budgets and economic outlooks of countries outside the key economies
   (e.g. Mexico, Greece, Belgium, Egypt, South Africa, Saudi Arabia), unless the story is mainly about gold,
   energy, a central bank decision, a currency crisis, trade policy, sanctions or armed conflict.

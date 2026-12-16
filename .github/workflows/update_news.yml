@@ -11,6 +11,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # a normal run takes 2-3 min, catching up after an outage up to ~10 min. A hung request once blocked
+    # every run for 5 h (queued runs cancel each other): stop and fail loudly instead.
+    timeout-minutes: 20
     permissions:
       contents: write
 
@@ -37,7 +40,8 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OANDA_API_KEY: ${{ secrets.OANDA_API_KEY }}
-        run: python aggregator.py
+        # -u: unbuffered, so the log shows how far a run got even if it is killed
+        run: python -u aggregator.py
 
       - name: Commit and push updated data
         run: |

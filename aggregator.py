@@ -36,6 +36,8 @@ SIM_THRESHOLD = 0.62        # cosine similarity to a cluster's centroid needed t
 MAX_CLUSTER_SIZE = 40       # beyond this a story continues in a new cluster
 BATCH_SIZE = 6              # clusters per Gemini call
 MAX_BATCHES_PER_RUN = 6
+GEMINI_TIMEOUT_MS = 90_000  # per request; google-genai has no timeout by default and once hung a run for 5 h
+SUMMARY_BUDGET_S = 360      # no new Gemini batch after this many seconds in one run (the rest waits for the next)
 RELEVANCE_RULES = 2         # bump when the on_topic rules change: recent off-topic stories get re-judged
 SUMMARY_RULES = 5           # bump when the summary rules change: recent stories get rewritten once
 # Topics each SUMMARY_RULES bump is about: the next run rewrites only their stories of the last 24 h
@@ -489,8 +491,13 @@ def summarize_pending(clusters):
         print("GEMINI_API_KEY missing: summaries skipped")
         return
     from google import genai
-    client = genai.Client(api_key=api_key)
+    from google.genai import types
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT_MS))
+    started = time.time()
     for b in range(min(MAX_BATCHES_PER_RUN, -(-len(pending) // BATCH_SIZE))):
+        if time.time() - started > SUMMARY_BUDGET_S:
+            print(f"Summaries: time budget of {SUMMARY_BUDGET_S} s used up, rest waits for the next run")
+            break
         batch = pending[b * BATCH_SIZE:(b + 1) * BATCH_SIZE]
         results = summarize_batch(client, batch)
         for i, c in enumerate(batch):

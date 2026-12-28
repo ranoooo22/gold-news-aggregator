@@ -20,6 +20,12 @@
     --down: #a9472f;
     --down-bar: #c0533f;
     --down-soft: rgba(192, 83, 63, 0.1);
+    /* main gold chart: dark, as in the original terminal (keep in line with CHART_DARK in util.js) */
+    --chart-bg: #0d1117;
+    --chart-up: #00e676;
+    --chart-down: #ff3b30;
+    --chart-amber: #ff9900;
+    --chart-cyan: #00b4d8;
     --info: #5a7a99;
     --info-soft: rgba(90, 122, 153, 0.12);
     --state: #94466d;
@@ -89,11 +95,11 @@ a { color: var(--text); }
 .chart-panel .caption#chart-caption { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .lg { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
 .lg i { display: inline-block; width: 14px; height: 8px; border-radius: 2px; }
-.lg-candle { background: linear-gradient(90deg, var(--up-bar) 50%, var(--down-bar) 50%); }
+.lg-candle { background: linear-gradient(90deg, var(--chart-up) 50%, var(--chart-down) 50%); }
 .lg-book { background: linear-gradient(90deg, rgba(61, 138, 94, 0.5) 50%, rgba(192, 83, 63, 0.5) 50%); }
 .lg-walls { height: 0 !important; border-top: 2px dashed var(--up-bar); }
-.lg-vp { background: rgba(90, 122, 153, 0.45); }
-.lg-poc { height: 0 !important; border-top: 2px dotted var(--accent-bright); }
+.lg-vp { background: rgba(0, 180, 216, 0.45); }
+.lg-poc { height: 0 !important; border-top: 2px dotted var(--chart-amber); }
 
 /* small charts below the gold chart */
 .panes:empty { display: none; }
@@ -170,9 +176,11 @@ input[type="checkbox"] { accent-color: var(--accent-bright); }
 .zone-share { font-weight: 600; font-size: 0.8rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .zone-spot { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 0.8rem; color: var(--accent); margin: 6px 0 12px; font-variant-numeric: tabular-nums; }
 .zone-spot::before, .zone-spot::after { content: ""; flex: 1; border-top: 1px solid var(--accent-line); }
-.lg-zone-buy { background: rgba(61, 138, 94, 0.45); }
-.lg-zone-sell { background: rgba(192, 83, 63, 0.45); margin-left: -4px; }
-.chart-wrap { position: relative; height: 560px; }
+.lg-zone-buy, .lg-zone-sell, .lg-zone-mixed { height: 0 !important; border-top: 2px dashed var(--chart-up); border-radius: 0 !important; }
+.lg-zone-sell { border-top-color: var(--chart-down); }
+.lg-zone-mixed { border-top-color: var(--chart-amber); }
+.zone-num { font-size: 0.72rem; font-weight: 700; color: var(--text-2); background: var(--line-soft); border-radius: 3px; padding: 1px 5px; font-variant-numeric: tabular-nums; }
+.chart-wrap { position: relative; height: 560px; background: var(--chart-bg); border-radius: var(--radius-sm); overflow: hidden; }
 #spot-chart { position: absolute; inset: 0; }
 #depth-overlay { position: absolute; inset: 0; pointer-events: none; }
 .chart-status { position: absolute; top: 8px; left: 10px; color: var(--down); font-size: 0.82rem; }
@@ -208,7 +216,7 @@ input[type="checkbox"] { accent-color: var(--accent-bright); }
 .lv-now-line .up, .lv-now-line .down { margin-left: 6px; }
 .lv-current td { background: var(--accent-soft); }
 .lv-bar-cell { width: 90px; min-width: 70px; }
-.lg-fp { background: linear-gradient(90deg, rgba(61, 138, 94, 0.5) 50%, rgba(192, 83, 63, 0.5) 50%); }
+.lg-fp { background: linear-gradient(90deg, rgba(0, 230, 118, 0.5) 50%, rgba(255, 59, 48, 0.5) 50%); }
 
 /* ---------- inflation */
 .infl-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; align-items: start; }

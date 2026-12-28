@@ -347,9 +347,9 @@ function drawFootprint(ctx, paneWidth, paneHeight) {
         const len = ((buy + sell) / max) * maxLen;
         const buyLen = len * (buy / (buy + sell));
         const top = Math.min(yTop, yBot), h = Math.max(1, Math.abs(yBot - yTop) - 1);
-        ctx.fillStyle = rgba('up', 0.45);
+        ctx.fillStyle = rgbaDark('up', 0.4);
         ctx.fillRect(x0, top, buyLen, h);
-        ctx.fillStyle = rgba('down', 0.45);
+        ctx.fillStyle = rgbaDark('down', 0.4);
         ctx.fillRect(x0 + buyLen, top, len - buyLen, h);
     }
 }

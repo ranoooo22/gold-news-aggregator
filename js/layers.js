@@ -56,7 +56,10 @@ function updateLegend() {
     if (settings.chartMode !== 'spot') return;
     const L = settings.layers;
     const items = [`<span class="lg"><i class="lg-candle"></i>Spot gold (OKX index)</span>`];
-    if (L.zones) items.push('<span class="lg"><i class="lg-zone-buy"></i><i class="lg-zone-sell"></i>Order zones: green = more OANDA buy orders, red = more sell orders, solid line = OANDA + COMEX</span>');
+    if (L.zones) items.push('<span class="lg"><i class="lg-zone-buy"></i><span><b>BUY</b> zone: more OANDA buy orders</span></span>',
+        '<span class="lg"><i class="lg-zone-sell"></i><span><b>SELL</b> zone: more sell orders</span></span>',
+        '<span class="lg"><i class="lg-zone-mixed"></i><span><b>MIXED</b>: 45–55% buy</span></span>',
+        '<span class="lg"><span><b>Solid line</b>: OANDA + COMEX both clearly above average · L1, L2 … as in the zone list</span></span>');
     if (L.vp) items.push(`<span class="lg"><i class="lg-vp"></i>Volume profile, left edge (${settings.vpSource === 'okx' ? 'OKX' : 'COMEX'}, ${({ '1W': '1 week', '1M': '1 month', '3M': '3 months' })[settings.vp] || ''})</span>`);
     if (L.vpLines) items.push('<span class="lg"><i class="lg-poc"></i>Volume zones (VOL lines)</span>');
     if (L.footprint) items.push(`<span class="lg"><i class="lg-fp"></i>Footprint, left edge: OKX trades per $1, green = aggressive buys, red = aggressive sells (${(LV_PERIODS[settings.lvPeriod] || {}).label || ''})</span>`);

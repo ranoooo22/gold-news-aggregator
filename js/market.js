@@ -3,7 +3,8 @@
 /*
  * Market tab: live spot gold chart.
  *  - Spot price & candles: OKX XAU/USD index (composite of spot quotes), live in the browser.
- *  - Drawn on the chart (Layers menu): OANDA + COMEX order zones (zones.js), volume profile (volprofile.js).
+ *  - Drawn on the chart (Layers menu): OANDA + COMEX order zones as L1..Ln lines (zones.js), volume
+ *    profile (volprofile.js), footprint (levels.js). Dark chart, as in the original terminal.
  *  - Reference quotes: broker prices via TradingView's public scanner.
  *  - The TradingView widget shows the Capital.com GOLD feed as an alternative chart.
  */
@@ -139,18 +140,21 @@ function renderSpotHeader() {
 
 function initChart() {
     const container = $('spot-chart');
+    const D = CHART_DARK;
     state.chart = LightweightCharts.createChart(container, {
         autoSize: true,
-        layout: chartLayout(),
-        grid: chartGrid(),
-        timeScale: { timeVisible: true, secondsVisible: false, borderColor: THEME.border, rightOffset: 6 },
-        rightPriceScale: { borderColor: THEME.border },
-        crosshair: { mode: LightweightCharts.CrosshairMode.Normal, vertLine: { color: '#b9ae99' }, horzLine: { color: '#b9ae99' } },
+        // transparent: the dark background is on .chart-wrap, so the overlay bars drawn behind the
+        // chart (volume profile, footprint) stay visible
+        layout: chartLayout({ textColor: D.text }),
+        grid: { vertLines: { color: D.grid }, horzLines: { color: D.grid } },
+        timeScale: { timeVisible: true, secondsVisible: false, borderColor: D.border, rightOffset: 6 },
+        rightPriceScale: { borderColor: D.border, scaleMargins: { top: 0.1, bottom: 0.1 } },
+        crosshair: { mode: LightweightCharts.CrosshairMode.Normal, vertLine: { color: D.crosshair }, horzLine: { color: D.crosshair } },
         localization: { priceFormatter: (p) => fmt(p) },
     });
     state.series = state.chart.addCandlestickSeries({
-        upColor: THEME.up, downColor: THEME.down, borderVisible: false,
-        wickUpColor: THEME.up, wickDownColor: THEME.down,
+        upColor: D.up, downColor: D.down, borderVisible: false,
+        wickUpColor: D.up, wickDownColor: D.down,
         priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
         // zoom out far enough that the order zones and volume zones are in view
         autoscaleInfoProvider: (original) => {
@@ -181,7 +185,7 @@ function drawOverlayLoop(t) {
     requestAnimationFrame(drawOverlayLoop);
 }
 
-// Canvas on top of the chart for the zone bands, the volume profile and the footprint bars.
+// Canvas on top of the chart for the volume profile and the footprint bars.
 function drawOverlay() {
     const canvas = state.overlay;
     if (!canvas || !state.series) return;
@@ -198,7 +202,6 @@ function drawOverlay() {
     ctx.clearRect(0, 0, rect.width, rect.height);
     const paneWidth = state.chart.timeScale().width();
     const paneHeight = rect.height - state.chart.timeScale().height();
-    if (typeof drawZones === 'function') drawZones(ctx, paneWidth, paneHeight);
     if (typeof drawVolumeProfile === 'function') drawVolumeProfile(ctx, paneWidth, paneHeight);
     if (typeof drawFootprint === 'function') drawFootprint(ctx, paneWidth, paneHeight);
 }
@@ -213,8 +216,8 @@ function loadTradingView() {
     s.onload = () => {
         new window.TradingView.widget({
             container_id: 'tv-widget', symbol: 'CAPITALCOM:GOLD', interval: '15',
-            timezone: 'Etc/UTC', theme: 'light', style: '1', locale: 'en', autosize: true,
-            allow_symbol_change: true, hide_side_toolbar: false, backgroundColor: '#fffcf6', gridColor: 'rgba(230, 221, 204, 0.5)',
+            timezone: 'Etc/UTC', theme: 'dark', style: '1', locale: 'en', autosize: true,
+            allow_symbol_change: true, hide_side_toolbar: false, backgroundColor: CHART_DARK.bg, gridColor: CHART_DARK.grid,
         });
     };
     s.onerror = () => { $('tv-widget').innerHTML = '<div class="empty">TradingView could not be loaded.</div>'; };

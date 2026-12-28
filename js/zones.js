@@ -15,7 +15,7 @@ const ZONES_PER_SIDE = 3;
 const ZONE_STRONG = 1.25;       // "clearly above average" for the OANDA + COMEX mark
 const ZONE_REFRESH_MS = 5 * 60 * 1000;
 
-const zonesState = { oanda: null, comex: null, zones: [], lines: [], maxScore: 0 };
+const zonesState = { oanda: null, comex: null, zones: [], lines: [] };
 
 async function loadZoneData() {
     const [oanda, comex] = await Promise.all([
@@ -83,14 +83,15 @@ function computeZones() {
     const pick = (side) => list.filter((z) => (side === 'above' ? z.mid > spot : z.mid <= spot))
         .sort((a, b) => b.score - a.score).slice(0, ZONES_PER_SIDE);
     zonesState.zones = [...pick('above'), ...pick('below')].sort((a, b) => b.lo - a.lo);
-    zonesState.maxScore = Math.max(0, ...zonesState.zones.map((z) => z.score));
     renderZonesPanel(spot);
     updateZoneLines();
     if (state.series) state.series.applyOptions({}); // re-run autoscale
 }
 
 const DIR_LABEL = { buy: 'Buy orders', sell: 'Sell orders', mixed: 'Mixed', none: '' };
-const DIR_COLOR = { buy: RGB.up, sell: RGB.down, mixed: RGB.accent, none: RGB.info };
+// on the (dark) chart: line colour and the short label after "L1", "L2", ...
+const DIR_LINE = { buy: CHART_DARK.up, sell: CHART_DARK.down, mixed: CHART_DARK.amber, none: CHART_DARK.muted };
+const DIR_SHORT = { buy: 'BUY', sell: 'SELL', mixed: 'MIXED', none: 'ZONE' };
 
 function renderZonesPanel(spot) {
     const el = $('zones-list');
@@ -101,7 +102,7 @@ function renderZonesPanel(spot) {
     const rows = [];
     let spotShown = false;
     const spotRow = `<div class="zone-spot">Spot ${fmt(spot)}</div>`;
-    for (const z of zonesState.zones) {
+    for (const [i, z] of zonesState.zones.entries()) {
         if (!spotShown && z.mid <= spot) { rows.push(spotRow); spotShown = true; }
         const dist = z.mid - spot;
         const oanda = z.oandaShare === null ? '<span class="muted">no OANDA data</span>'
@@ -114,6 +115,7 @@ function renderZonesPanel(spot) {
                <span class="zone-share">${fmt(z.comexShare, 1)}% of volume</span>`;
         rows.push(`<div class="zone zone-${z.dir}">
             <div class="zone-head">
+                <span class="zone-num" title="Label of this zone's line on the chart">L${i + 1}</span>
                 <span class="zone-price">${fmt(z.lo, 0)} – ${fmt(z.hi, 0)}</span>
                 <span class="zone-dist ${dist >= 0 ? 'up' : 'down'}">${fmtSigned(dist, 0)} $</span>
                 ${z.dir !== 'none' ? `<span class="badge zone-tag ${z.dir}">${DIR_LABEL[z.dir]}</span>` : ''}
@@ -139,34 +141,21 @@ function updateZoneLines() {
     zonesState.lines.forEach((l) => state.series.removePriceLine(l));
     zonesState.lines = [];
     if (!settings.layers.zones || settings.chartMode !== 'spot') return;
-    const narrow = window.innerWidth < 680;
-    for (const z of zonesState.zones) {
-        const label = z.dir === 'buy' ? 'Buy' : z.dir === 'sell' ? 'Sell' : 'Zone';
+    // one line per zone across the whole chart, numbered from the top as in the zone list:
+    // solid and thicker where OANDA + COMEX are both clearly above average, dashed otherwise
+    zonesState.zones.forEach((z, i) => {
         zonesState.lines.push(state.series.createPriceLine({
-            price: z.mid, color: `rgb(${DIR_COLOR[z.dir]})`, lineWidth: z.overlap ? 2 : 1,
+            price: z.mid, color: DIR_LINE[z.dir], lineWidth: z.overlap ? 2 : 1,
             lineStyle: z.overlap ? LightweightCharts.LineStyle.Solid : LightweightCharts.LineStyle.Dashed,
-            axisLabelVisible: true, title: narrow ? label : `${label}${z.overlap ? ' · OANDA + COMEX' : ''}`,
+            axisLabelVisible: true, title: `L${i + 1} ${DIR_SHORT[z.dir]}`,
         }));
-    }
+    });
 }
 
 // prices to keep in view (used by the chart's autoscale in market.js)
 function zonesAutoscalePrices() {
     if (!settings.layers.zones || settings.chartMode !== 'spot') return [];
-    return zonesState.zones.flatMap((z) => [z.lo, z.hi]);
-}
-
-// Called by the chart overlay loop in market.js: a translucent band for each zone.
-function drawZones(ctx, paneWidth, paneHeight) {
-    if (!settings.layers.zones || !zonesState.zones.length || !state.series) return;
-    for (const z of zonesState.zones) {
-        const yTop = state.series.priceToCoordinate(z.hi);
-        const yBot = state.series.priceToCoordinate(z.lo);
-        if (yTop === null || yBot === null || yBot < 0 || yTop > paneHeight) continue;
-        const alpha = 0.06 + 0.12 * (zonesState.maxScore ? z.score / zonesState.maxScore : 0);
-        ctx.fillStyle = `rgba(${DIR_COLOR[z.dir]}, ${alpha.toFixed(3)})`;
-        ctx.fillRect(0, Math.min(yTop, yBot), paneWidth, Math.max(1, Math.abs(yBot - yTop)));
-    }
+    return zonesState.zones.map((z) => z.mid);
 }
 
 function startZones() {

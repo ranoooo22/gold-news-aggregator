@@ -12,6 +12,14 @@ const THEME = {
 const RGB = { up: '61, 138, 94', down: '192, 83, 63', accent: '168, 130, 47', info: '90, 122, 153' };
 const rgba = (name, alpha) => `rgba(${RGB[name]}, ${alpha})`;
 const chartLayout = (extra = {}) => ({ background: { type: 'solid', color: 'transparent' }, textColor: THEME.text, fontFamily: THEME.font, ...extra });
+
+// The main gold chart keeps the dark look of the original terminal (keep in line with style.css)
+const CHART_DARK = {
+    bg: '#0d1117', text: '#94a3b8', grid: '#161d2a', border: '#21293a', crosshair: '#64748b',
+    up: '#00e676', down: '#ff3b30', amber: '#ff9900', cyan: '#00b4d8', muted: '#64748b',
+};
+const DARK_RGB = { up: '0, 230, 118', down: '255, 59, 48', amber: '255, 153, 0', cyan: '0, 180, 216', muted: '100, 116, 139' };
+const rgbaDark = (name, alpha) => `rgba(${DARK_RGB[name]}, ${alpha})`;
 const chartGrid = (vert = true) => ({ vertLines: vert ? { color: THEME.grid } : { visible: false }, horzLines: { color: THEME.grid } });
 
 function escapeHtml(value) {
